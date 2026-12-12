@@ -1102,7 +1102,7 @@ body *{text-transform:none!important}
 <div class="toast" id="toast"></div>
 
 <script>
-var APP_VERSION='2026.10.03-3';
+var APP_VERSION='2026.12.12-1';
 // Auto-update: the page can be cached by the browser/CDN for minutes, so ask
 // the server for the latest version (unique URL skips caches) and reload if newer
 function checkUpdate(){
@@ -2083,9 +2083,10 @@ function updateMiniDash(){
   if(e=document.getElementById('md-volsem'))e.textContent=volSem>0?Math.round(volSem/1000*10)/10+'k kg':'—';
   if(e=document.getElementById('md-prs'))e.textContent=prsHoy>0?prsHoy:'0';
   var g=G[cG],tot=0,dn=0,sd=ejShownDay||td;
-  if(g&&g.exs){tot=g.exs.length;g.exs.forEach(function(ex){if(exDoneToday(ex,sd))dn++;});}
+  var mix=g&&g.exs&&g.exs.some(function(ex){return ejExDay[ex.id]&&ejExDay[ex.id]!==sd;});
+  if(g&&g.exs){tot=g.exs.length;g.exs.forEach(function(ex){if(exDoneToday(ex,ejExDay[ex.id]||sd))dn++;});}
   if(e=document.getElementById('md-prog'))e.textContent=dn+'/'+tot;
-  if(e=document.getElementById('md-prog-lbl'))e.innerHTML=(sd===td?'hechos hoy':'hechos el '+new Date(sd+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}))+'<span id="md-time">'+groupTimeTxt()+'</span>';
+  if(e=document.getElementById('md-prog-lbl'))e.innerHTML=(mix?'hechos (sesión de 2 días)':sd===td?'hechos hoy':'hechos el '+new Date(sd+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'}))+'<span id="md-time">'+groupTimeTxt()+'</span>';
   if(e=document.getElementById('md-prog-bar'))e.style.width=(tot?Math.round(dn/tot*100):0)+'%';
 }
 function exDoneToday(ex,td){
@@ -2747,17 +2748,38 @@ function renderEj(){
     // Group already trained earlier this week: show that session as done
     td_ej=refDay;
   }
+  // Unfinished session: exercises done earlier this week stay on their day and the
+  // ones still missing are logged today, so a skipped exercise can be done another day
+  ejExDay={};var mixFrom=null,nEarly=0,nPend=0;
+  if(isCurWeek&&!ejViewDay&&refDay&&g.exs){
+    var ti=wdays.indexOf(today);
+    g.exs.forEach(function(ex){
+      var d=today;
+      if(!getSeriesForDay(ex.id,today)&&!dm[ex.id+'_'+today]){
+        for(var k=ti-1;k>=0;k--){if(exDoneToday(ex,wdays[k])){d=wdays[k];break;}}
+      }
+      ejExDay[ex.id]=d;if(d!==today){nEarly++;if(!mixFrom||d>mixFrom)mixFrom=d;}else nPend++;
+    });
+    if(nEarly&&nPend)td_ej=today;else{ejExDay={};mixFrom=null;}
+  }
   ejShownDay=td_ej;
   function dayLbl(d){return new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'short'});}
   var bStyle='background:rgba(200,245,66,0.12);border:1px solid rgba(200,245,66,0.3);border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:12px;color:var(--gold);font-weight:600;display:flex;align-items:center;gap:8px';
   var bBtn='flex-shrink:0;background:var(--s2);border:1px solid var(--s4);color:var(--tx);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;font-family:var(--font);cursor:pointer';
   var banner=null;
-  if(td_ej!==today&&isCurWeek&&!ejViewDay){
+  if(mixFrom){
+    banner=document.createElement('div');banner.style.cssText=bStyle;
+    var nLeft=g.exs.filter(function(ex){return ejExDay[ex.id]===today&&!exDoneToday(ex,today);}).length;
+    banner.innerHTML='<span style="flex:1">'+(nLeft?g.name+' empezado el <b>'+dayLbl(mixFrom)+'</b> ('+nEarly+' hecho'+(nEarly>1?'s':'')+'). Te falta'+(nLeft>1?'n':'')+' <b>'+nLeft+'</b>: lo que hagas ahora se guarda hoy.':'&#10003; '+g.name+' completado: '+nEarly+' el <b>'+dayLbl(mixFrom)+'</b> y '+nPend+' hoy.')+'</span><button style="'+bBtn+'" onclick="setEjDay(\''+today+'\')">Sesión nueva completa</button>';
+  } else if(td_ej!==today&&isCurWeek&&!ejViewDay){
     banner=document.createElement('div');banner.style.cssText=bStyle.replace('rgba(200,245,66,0.12)','rgba(34,197,94,0.08)').replace('rgba(200,245,66,0.3)','rgba(34,197,94,0.35)').replace('color:var(--gold)','color:var(--gr)');
     banner.innerHTML='<span style="flex:1">&#10003; '+g.name+' entrenado el <b>'+dayLbl(td_ej)+'</b>. Si lo corriges, se guarda en ese día.</span><button style="'+bBtn+'" onclick="setEjDay(\''+today+'\')">+ Nueva sesión hoy</button>';
   } else if(td_ej!==today){
     banner=document.createElement('div');banner.style.cssText=bStyle;
     banner.innerHTML='<span style="flex:1">&#128197; Estás viendo el <b>'+dayLbl(td_ej)+'</b>. Lo que cambies se guarda en ese día.</span>'+(isCurWeek?'<button style="'+bBtn+'" onclick="setEjDay(null)">Volver</button>':'');
+  } else if(ejViewDay===today&&refDay&&isCurWeek){
+    banner=document.createElement('div');banner.style.cssText=bStyle;
+    banner.innerHTML='<span style="flex:1">Sesión nueva completa de hoy. En gris, lo del <b>'+dayLbl(refDay)+'</b>.</span><button style="'+bBtn+'" onclick="setEjDay(null)">Volver</button>';
   } else if(refDay&&!grpHas(today)){
     banner=document.createElement('div');banner.style.cssText=bStyle;
     banner.innerHTML='<span style="flex:1">Sesión nueva de hoy. En gris, lo del <b>'+dayLbl(refDay)+'</b>.</span><button style="'+bBtn+'" onclick="setEjDay(null)">Ver ese día</button>';
@@ -2770,10 +2792,12 @@ function renderEj(){
   var focusId=null;
   if(ejFocusSel==='__none__')focusId=null;
   else if(ejFocusSel&&g.exs.some(function(e){return e.id===ejFocusSel;}))focusId=ejFocusSel;
-  else{for(var fi=0;fi<g.exs.length;fi++){var fe=g.exs[fi];if(!(dm[fe.id+'_'+td_ej]||exDoneToday(fe,td_ej))){focusId=fe.id;break;}}}
+  else{for(var fi=0;fi<g.exs.length;fi++){var fe=g.exs[fi],fd=ejExDay[fe.id]||td_ej;if(!(dm[fe.id+'_'+fd]||exDoneToday(fe,fd))){focusId=fe.id;break;}}}
   ejFocusId=focusId;
   g.exs.forEach(function(ex){
-    var card=bCard(ex,cG,td_ej,td_ej===today?refDay:null,ex.id===focusId);
+    var exd=ejExDay[ex.id]||td_ej;
+    var card=bCard(ex,cG,exd,exd===today?refDay:null,ex.id===focusId);
+    if(exd!==td_ej){var mt=card.querySelector('.exc-meta');if(mt)mt.innerHTML+=' · <b style="color:var(--gr)">hecho el '+new Date(exd+'T12:00:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric'})+'</b>';}
     list.appendChild(card);
     var mup=card.querySelector('#mup_'+ex.id);
     var mdn=card.querySelector('#mdn_'+ex.id);
@@ -2786,6 +2810,7 @@ function renderEj(){
   setTimeout(function(){drawAllMiniCharts();},80);
 }
 
+var ejExDay={};
 var ejOpen={},ejFocusSel=null,ejFocusId=null,ejAdj={},ejAdjK={};
 // Last session's sets before a date (used as grey reference)
 function lastSeriesBefore(id,date){
